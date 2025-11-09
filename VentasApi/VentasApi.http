@@ -1,0 +1,6 @@
+@VentasApi_HostAddress = http://localhost:5252
+
+GET {{VentasApi_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
