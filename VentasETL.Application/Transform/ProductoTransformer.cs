@@ -22,33 +22,39 @@ namespace VentasETL.Application.Transform
 
             _logger.LogInformation("Iniciando transformación de {Count} productos", input.Count);
 
+            // Validación correcta para tu CSV: ProductID y ProductName
             var validInput = input
-                 .Where(p => p is not null && !string.IsNullOrWhiteSpace(p.ProductCode))
-                 .ToList();
+                .Where(p =>
+                    p is not null &&
+                    p.ProductID > 0 &&
+                    !string.IsNullOrWhiteSpace(p.ProductName)
+                )
+                .ToList();
 
             var transformed = validInput
                 .Select(p => new Producto
                 {
-                    ProductCode = p.ProductCode.Trim().ToUpper(),
-                    ProductName = Capitalize(p.ProductName ?? string.Empty),
-                    Category = Capitalize(p.Category ?? string.Empty),
-                    Subcategory = Capitalize(p.Subcategory ?? string.Empty),
-                    Brand = Capitalize(p.Brand ?? string.Empty),
-                    ListPrice = Math.Round(p.ListPrice ?? 0, 2),
+                    ProductID = p.ProductID,
+                    ProductName = Capitalize(p.ProductName),
+                    Category = Capitalize(p.Category),
+                    Price = Math.Round(p.Price, 2),
+                    Stock = p.Stock,
                     Source = p.Source
                 })
                 .ToList();
 
             _logger.LogInformation("Transformación completada. Productos válidos: {Count}", transformed.Count);
+
             return transformed;
         }
 
-
-        private static string? Capitalize(string? text)
+        private static string Capitalize(string? value)
         {
-            if (string.IsNullOrWhiteSpace(text)) return text;
-            text = text.Trim().ToLower();
-            return char.ToUpper(text[0]) + text[1..];
+            if (string.IsNullOrWhiteSpace(value))
+                return string.Empty;
+
+            value = value.Trim().ToLower();
+            return char.ToUpper(value[0]) + value[1..];
         }
     }
 }

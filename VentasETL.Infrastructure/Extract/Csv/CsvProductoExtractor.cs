@@ -8,12 +8,24 @@ using VentasETL.Domain.Models;
 
 namespace VentasETL.Infrastructure.Extract.Csv;
 
+// ===============================
+//     CSV SETTINGS CORREGIDO
+// ===============================
 public sealed class CsvSettings
 {
     public string BasePath { get; set; } = "data/csv";
-    public string ProductosFile { get; set; } = "Productos.csv";
+
+   // ARCHIVOS CORRECTOS (COINCIDEN CON appsettings.json)
+   public string ProductsFile { get; set; } = "products.csv";
+   public string CustomersFile { get; set; } = "customers.csv";
+   public string OrdersFile { get; set; } = "orders.csv";
+   public string OrderDetailsFile { get; set; } = "order_details.csv";
 }
 
+
+// ===============================
+//     EXTRACTOR DE PRODUCTOS
+// ===============================
 public sealed class CsvProductoExtractor : IExtractor<Producto>
 {
     private readonly CsvSettings _settings;
@@ -29,7 +41,9 @@ public sealed class CsvProductoExtractor : IExtractor<Producto>
 
     public async Task<IReadOnlyList<Producto>> ExtractAsync(CancellationToken ct = default)
     {
-        var file = Path.Combine(_settings.BasePath, _settings.ProductosFile);
+               // AHORA SÍ: usa el nombre correcto del archivo
+        var file = Path.Combine(_settings.BasePath, _settings.ProductsFile);
+
         _logger.LogInformation("Leyendo CSV de productos: {File}", file);
 
         if (!File.Exists(file))
@@ -47,10 +61,12 @@ public sealed class CsvProductoExtractor : IExtractor<Producto>
         });
 
         var list = new List<Producto>();
+
         await foreach (var r in csv.GetRecordsAsync<Producto>(ct))
             list.Add(r with { Source = "CSV" });
 
         _logger.LogInformation("Productos leídos: {Count}", list.Count);
+
         return list;
     }
 }

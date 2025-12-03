@@ -1,7 +1,8 @@
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.DependencyInjection;
 using VentasETL.Application.Extract;
+using VentasETL.Domain.DataWarehouse.Contracts;
 
 public sealed class Worker : BackgroundService
 {
@@ -22,14 +23,31 @@ public sealed class Worker : BackgroundService
 
         using (var scope = _serviceProvider.CreateScope())
         {
-            var orchestrator = scope.ServiceProvider.GetRequiredService<IExtractionOrchestrator>();
-            await orchestrator.RunAsync(stoppingToken);
+            // -----------------------------------------
+            //  EXTRACCIÓN
+            // -----------------------------------------
+            var extraction = scope.ServiceProvider.GetRequiredService<IExtractionOrchestrator>();
+            await extraction.RunAsync(stoppingToken);
+
+            // -----------------------------------------
+            //  CARGA DE DIMENSIONES 
+            // -----------------------------------------
+            _logger.LogInformation("Iniciando carga de dimensiones...");
+
+            var dimOrchestrator =
+            scope.ServiceProvider.GetRequiredService<IDimensionLoaderOrchestrator>();
+
+            await dimOrchestrator.RunAsync(stoppingToken);
+
+            _logger.LogInformation("Carga de dimensiones finalizada.");
         }
 
         var fin = DateTime.UtcNow;
         var duracion = fin - inicio;
 
-        _logger.LogInformation("Worker finalizado. Tiempo total de ejecución: {Duracion} segundos", duracion.TotalSeconds.ToString("F2"));
+        _logger.LogInformation(
+            "Worker finalizado. Tiempo total de ejecución: {Duracion} segundos",
+            duracion.TotalSeconds.ToString("F2")
+        );
     }
-
 }
