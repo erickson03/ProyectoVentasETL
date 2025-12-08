@@ -15,6 +15,9 @@ namespace VentasETL.Infrastructure.DataWarehouse.Loaders
         private readonly ILogger<DimGeographyLoader> _logger;
         private readonly IConfiguration _config;
 
+        public static Dictionary<(string Country, string City), int> GeoKeyLookup
+            = new Dictionary<(string, string), int>();
+
         public DimGeographyLoader(
             IConfiguration config,
             ILogger<DimGeographyLoader> logger)
@@ -30,7 +33,7 @@ namespace VentasETL.Infrastructure.DataWarehouse.Loaders
         {
             try
             {
-                _logger.LogInformation("Iniciando carga de Dimension.DimGeography...");
+                _logger.LogInformation("Iniciando carga optimizada de DimGeography...");
 
                 var basePath = _config["CsvSettings:BasePath"];
                 var customersFile = _config["CsvSettings:CustomersFile"];
@@ -41,16 +44,16 @@ namespace VentasETL.Infrastructure.DataWarehouse.Loaders
                 if (string.IsNullOrWhiteSpace(customersFile))
                     throw new Exception("CsvSettings:CustomersFile no está definido.");
 
-                var customersCsvPath = Path.Combine(basePath, customersFile);
+                var csvPath = Path.Combine(basePath!, customersFile!);
 
-                if (!File.Exists(customersCsvPath))
-                    throw new FileNotFoundException($"No se encontró el archivo {customersCsvPath}");
 
-                _logger.LogInformation("Leyendo archivo: {Path}", customersCsvPath);
+                if (!File.Exists(csvPath))
+                    throw new FileNotFoundException($"Archivo no encontrado: {csvPath}");
 
-                var locations = new HashSet<(string Country, string Region, string City)>();
+                // Leer CSV y extraer ubicaciones
+                var locations = new HashSet<(string Country, string City)>();
 
-                using (var reader = new StreamReader(customersCsvPath))
+                using (var reader = new StreamReader(csvPath))
                 using (var csv = new CsvReader(reader, new CsvConfiguration(CultureInfo.InvariantCulture)
                 {
                     MissingFieldFound = null,
@@ -64,36 +67,55 @@ namespace VentasETL.Infrastructure.DataWarehouse.Loaders
                         string country = r.Country ?? "Unknown";
                         string city = r.City ?? "Unknown";
 
-                        // tu CSV no tiene Region
-                        string region = "";
-
-                        locations.Add((country.Trim(), region.Trim(), city.Trim()));
+                        locations.Add((country.Trim(), city.Trim()));
                     }
                 }
 
-                _logger.LogInformation("Se detectaron {Count} ubicaciones únicas para DimGeography.", locations.Count);
+                _logger.LogInformation("Ubicaciones únicas detectadas: {Count}", locations.Count);
+
+                // Crear DataTable para TVP
+                DataTable tvp = new DataTable();
+                tvp.Columns.Add("Country", typeof(string));
+                tvp.Columns.Add("Region", typeof(string));
+                tvp.Columns.Add("City", typeof(string));
+
+                foreach (var loc in locations)
+                    tvp.Rows.Add(loc.Country, DBNull.Value, loc.City);
 
                 using var connection = new SqlConnection(_dwConnectionString);
                 await connection.OpenAsync(cancellationToken);
 
-                foreach (var loc in locations)
+                // Insert masivo mediante TVP
+                string sql = @"
+                    DECLARE @tmp TABLE (GeoKey INT, Country NVARCHAR(200), City NVARCHAR(200));
+
+                    INSERT INTO Dimension.DimGeography (Country, Region, City)
+                    OUTPUT inserted.GeoKey, inserted.Country, inserted.City INTO @tmp
+                    SELECT Country, Region, City
+                    FROM @GeographyInput;
+
+                    SELECT * FROM @tmp;
+                ";
+
+                using var cmd = new SqlCommand(sql, connection);
+                var param = cmd.Parameters.AddWithValue("@GeographyInput", tvp);
+                param.SqlDbType = SqlDbType.Structured;
+                param.TypeName = "dbo.GeoTableType";  // Necesita un TVP creado
+
+                var readerResult = await cmd.ExecuteReaderAsync();
+
+                GeoKeyLookup.Clear();
+
+                while (await readerResult.ReadAsync())
                 {
-                    var sql = @"
-                        INSERT INTO Dimension.DimGeography (Country, Region, City)
-                        VALUES (@Country, @Region, @City);
-                    ";
+                    int key = readerResult.GetInt32(0);
+                    string country = readerResult.GetString(1);
+                    string city = readerResult.GetString(2);
 
-                    using var cmd = new SqlCommand(sql, connection);
-                    cmd.Parameters.AddWithValue("@Country", loc.Country);
-                    cmd.Parameters.AddWithValue("@Region",
-                        string.IsNullOrWhiteSpace(loc.Region) ? DBNull.Value : loc.Region);
-                    cmd.Parameters.AddWithValue("@City",
-                        string.IsNullOrWhiteSpace(loc.City) ? DBNull.Value : loc.City);
-
-                    await cmd.ExecuteNonQueryAsync(cancellationToken);
+                    GeoKeyLookup[(country, city)] = key;
                 }
 
-                _logger.LogInformation("DimGeography cargado exitosamente.");
+                _logger.LogInformation("DimGeography cargado y mapeado exitosamente.");
             }
             catch (Exception ex)
             {

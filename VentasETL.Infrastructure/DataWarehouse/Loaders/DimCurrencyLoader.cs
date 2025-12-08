@@ -29,6 +29,7 @@ namespace VentasETL.Infrastructure.DataWarehouse.Loaders
                 using var connection = new SqlConnection(_dwConnectionString);
                 await connection.OpenAsync(cancellationToken);
 
+                // Monedas permitidas
                 var currencies = new List<(string Code, string Name, string Symbol)>
                 {
                     ("USD", "US Dollar", "$"),
@@ -40,17 +41,33 @@ namespace VentasETL.Infrastructure.DataWarehouse.Loaders
 
                 foreach (var cur in currencies)
                 {
-                    var sql = @"
-                        INSERT INTO Dimension.DimCurrency (CurrencyCode, CurrencyName, Symbol)
-                        VALUES (@Code, @Name, @Symbol)
+                    // Evitar duplicados
+                    var existsSql = @"
+                        SELECT COUNT(*) 
+                        FROM Dimension.DimCurrency
+                        WHERE CurrencyCode = @Code;
                     ";
 
-                    using var cmd = new SqlCommand(sql, connection);
-                    cmd.Parameters.AddWithValue("@Code", cur.Code);
-                    cmd.Parameters.AddWithValue("@Name", cur.Name);
-                    cmd.Parameters.AddWithValue("@Symbol", (object?)cur.Symbol ?? DBNull.Value);
+                    using var existsCmd = new SqlCommand(existsSql, connection);
+                    existsCmd.Parameters.AddWithValue("@Code", cur.Code);
 
-                    await cmd.ExecuteNonQueryAsync(cancellationToken);
+                    int exists = Convert.ToInt32(await existsCmd.ExecuteScalarAsync(cancellationToken));
+                    if (exists > 0)
+                        continue;
+
+                    // Insert simple sin SCD2
+                    var insertSql = @"
+                        INSERT INTO Dimension.DimCurrency
+                        (CurrencyCode, CurrencyName, Symbol)
+                        VALUES (@Code, @Name, @Symbol);
+                    ";
+
+                    using var insertCmd = new SqlCommand(insertSql, connection);
+                    insertCmd.Parameters.AddWithValue("@Code", cur.Code);
+                    insertCmd.Parameters.AddWithValue("@Name", cur.Name);
+                    insertCmd.Parameters.AddWithValue("@Symbol", (object?)cur.Symbol ?? DBNull.Value);
+
+                    await insertCmd.ExecuteNonQueryAsync(cancellationToken);
                 }
 
                 _logger.LogInformation("DimCurrency cargado exitosamente.");

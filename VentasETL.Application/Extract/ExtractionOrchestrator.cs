@@ -1,5 +1,5 @@
 ﻿using Microsoft.Extensions.Logging;
-using VentasETL.Application.Staging;
+using VentasETL.Domain.Staging.Contracts;
 using VentasETL.Application.Transform;
 using VentasETL.Application.Load;
 using VentasETL.Domain.Extract.Contracts;

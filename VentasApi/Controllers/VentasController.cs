@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Mvc;
 using VentasApi.Models;
+using VentasApi.Services;
 
 namespace VentasApi.Controllers
 {
@@ -7,38 +8,35 @@ namespace VentasApi.Controllers
     [Route("api/[controller]")]
     public class VentasController : ControllerBase
     {
-        private static readonly List<Venta> _ventas = new()
+        private readonly IVentaService _ventaService;
+
+        public VentasController(IVentaService ventaService)
         {
-            new() { IdVenta = "V001", Producto = "Laptop Lenovo", Cantidad = 2, PrecioUnitario = 650.00m, FechaVenta = DateTime.Now.AddDays(-1) },
-            new() { IdVenta = "V002", Producto = "Mouse Logitech", Cantidad = 5, PrecioUnitario = 25.50m, FechaVenta = DateTime.Now.AddDays(-2) },
-            new() { IdVenta = "V003", Producto = "Monitor HP", Cantidad = 3, PrecioUnitario = 300.00m, FechaVenta = DateTime.Now.AddDays(-3) }
-        };
+            _ventaService = ventaService;
+        }
 
+        // GET: api/Ventas
         [HttpGet]
-        public ActionResult<IEnumerable<Venta>> GetAll() => Ok(_ventas);
+        public ActionResult<IEnumerable<Venta>> GetAll([FromQuery] int? limit = null)
+        {
+            var ventas = _ventaService.GetAll();
 
+            if (limit.HasValue && limit > 0)
+                ventas = ventas.Take(limit.Value);
+
+            return Ok(ventas.ToList());
+        }
+
+        // GET: api/Ventas/{id}
         [HttpGet("{id}")]
         public ActionResult<Venta> GetById(string id)
         {
-            var venta = _ventas.FirstOrDefault(v => v.IdVenta == id);
-            if (venta == null) return NotFound();
+            var venta = _ventaService.GetById(id);
+
+            if (venta == null)
+                return NotFound();
+
             return Ok(venta);
-        }
-
-        [HttpPost]
-        public ActionResult<Venta> Create(Venta venta)
-        {
-            _ventas.Add(venta);
-            return CreatedAtAction(nameof(GetById), new { id = venta.IdVenta }, venta);
-        }
-
-        [HttpDelete("{id}")]
-        public IActionResult Delete(string id)
-        {
-            var venta = _ventas.FirstOrDefault(v => v.IdVenta == id);
-            if (venta == null) return NotFound();
-            _ventas.Remove(venta);
-            return NoContent();
         }
     }
 }

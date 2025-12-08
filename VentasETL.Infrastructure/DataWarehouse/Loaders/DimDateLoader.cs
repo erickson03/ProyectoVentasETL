@@ -16,7 +16,9 @@ namespace VentasETL.Infrastructure.DataWarehouse.Loaders
 
         public DimDateLoader(IConfiguration configuration, ILogger<DimDateLoader> logger)
         {
-            _connectionString = configuration.GetConnectionString("DWConnection")!;
+            _connectionString = configuration.GetConnectionString("DataWarehouseConnection")
+                ?? throw new Exception("No se encontró DataWarehouseConnection.");
+
             _logger = logger;
         }
 
@@ -27,7 +29,9 @@ namespace VentasETL.Infrastructure.DataWarehouse.Loaders
             using var connection = new SqlConnection(_connectionString);
             await connection.OpenAsync(cancellationToken);
 
-            //  Cargar claves existentes en memoria 
+            // --------------------------------------------
+            // 1. Cargar DateKeys existentes en memoria
+            // --------------------------------------------
             var existingKeys = new HashSet<int>();
 
             using (var cmd = new SqlCommand("SELECT DateKey FROM Dimension.DimDate", connection))
@@ -39,6 +43,9 @@ namespace VentasETL.Infrastructure.DataWarehouse.Loaders
 
             _logger.LogInformation("Fechas existentes: {Count}", existingKeys.Count);
 
+            // --------------------------------------------
+            // 2. Crear rango completo
+            // --------------------------------------------
             DateTime start = new(2020, 1, 1);
             DateTime end = new(2030, 12, 31);
 
@@ -67,8 +74,9 @@ namespace VentasETL.Infrastructure.DataWarehouse.Loaders
             _logger.LogInformation("DimDate cargado correctamente.");
         }
 
-
-       
+        // --------------------------------------------
+        //  SCHEMA DEL DATATABLE
+        // --------------------------------------------
         private static DataTable CreateTableSchema()
         {
             var table = new DataTable();
@@ -85,9 +93,12 @@ namespace VentasETL.Infrastructure.DataWarehouse.Loaders
             return table;
         }
 
+        // --------------------------------------------
+        //  Fila por cada fecha
+        // --------------------------------------------
         private static void AddRow(DataTable table, DateTime date, int key)
         {
-            var culture = CultureInfo.GetCultureInfo("es-ES"); 
+            var culture = CultureInfo.GetCultureInfo("es-ES");
 
             int quarter = (date.Month - 1) / 3 + 1;
 
@@ -101,10 +112,13 @@ namespace VentasETL.Infrastructure.DataWarehouse.Loaders
                 (byte)date.Day,
                 (byte)date.DayOfWeek,
                 (byte)ISOWeek.GetWeekOfYear(date),
-                date.DayOfWeek == DayOfWeek.Saturday || date.DayOfWeek == DayOfWeek.Sunday
+                date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday
             );
         }
 
+        // --------------------------------------------
+        //  BulkCopy 
+        // --------------------------------------------
         private static async Task BulkInsertAsync(DataTable table, SqlConnection connection, CancellationToken cancellationToken)
         {
             using var bulk = new SqlBulkCopy(connection)

@@ -3,6 +3,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using System.Globalization;
 using CsvHelper;
+using CsvHelper.Configuration;
 using VentasETL.Domain.DataWarehouse.Contracts;
 
 namespace VentasETL.Infrastructure.DataWarehouse.Loaders
@@ -19,6 +20,7 @@ namespace VentasETL.Infrastructure.DataWarehouse.Loaders
         {
             _config = config;
             _logger = logger;
+
             _dwConnectionString = config.GetConnectionString("DataWarehouseConnection")
                 ?? throw new Exception("No se encontró DataWarehouseConnection.");
         }
@@ -29,23 +31,46 @@ namespace VentasETL.Infrastructure.DataWarehouse.Loaders
             {
                 _logger.LogInformation("Iniciando carga de Dimension.DimProduct...");
 
+                // -----------------------------
+                // VALIDAR CONFIGURACIÓN
+                // -----------------------------
                 var basePath = _config["CsvSettings:BasePath"];
                 var fileName = _config["CsvSettings:ProductsFile"];
+
+                if (string.IsNullOrWhiteSpace(basePath))
+                    throw new Exception("CsvSettings:BasePath no está definido.");
+
+                if (string.IsNullOrWhiteSpace(fileName))
+                    throw new Exception("CsvSettings:ProductsFile no está definido.");
+
                 var productsCsvPath = Path.Combine(basePath!, fileName!);
 
                 if (!File.Exists(productsCsvPath))
                     throw new FileNotFoundException($"No se encontró el archivo {productsCsvPath}");
 
-                var products = new List<dynamic>();
+                // -----------------------------
+                // LECTURA DEL CSV
+                // -----------------------------
+                List<dynamic> products;
+
+                var csvConfig = new CsvConfiguration(CultureInfo.InvariantCulture)
+                {
+                    HeaderValidated = null,
+                    MissingFieldFound = null,
+                    BadDataFound = null
+                };
 
                 using (var reader = new StreamReader(productsCsvPath))
-                using (var csv = new CsvReader(reader, CultureInfo.InvariantCulture))
+                using (var csv = new CsvReader(reader, csvConfig))
                 {
                     products = csv.GetRecords<dynamic>().ToList();
                 }
 
-                _logger.LogInformation($"Se encontraron {products.Count} productos en el CSV.");
+                _logger.LogInformation("Se encontraron {Count} productos en el CSV.", products.Count);
 
+                // -----------------------------
+                // INSERTAR EN DIMPRODUCT
+                // -----------------------------
                 using var connection = new SqlConnection(_dwConnectionString);
                 await connection.OpenAsync(cancellationToken);
 
@@ -53,14 +78,20 @@ namespace VentasETL.Infrastructure.DataWarehouse.Loaders
 
                 foreach (var p in products)
                 {
-                    string productId = p.ProductID;
-                    string name = p.ProductName;
-                    string category = p.Category;
-                    decimal price = decimal.TryParse((string)p.Price, out var parsed) ? parsed : 0;
+                    // Manejo seguro de campos dinámicos
+                    string productId = p.ProductID ?? "0";
+                    string name = p.ProductName ?? "";
+                    string category = p.Category ?? "";
+
+                    decimal price =
+                        decimal.TryParse((string?)p.Price ?? "0", NumberStyles.Any, CultureInfo.InvariantCulture, out var parsed)
+                        ? parsed
+                        : 0;
 
                     var sql = @"
                         INSERT INTO Dimension.DimProduct
-                        (ProductCode, ProductName, Category, ListPrice, ValidFrom, ValidTo, IsCurrent, SourceKey)
+                        (ProductCode, ProductName, Category, ListPrice, 
+                         ValidFrom, ValidTo, IsCurrent, SourceKey)
                         VALUES
                         (@ProductCode, @ProductName, @Category, @ListPrice,
                          SYSDATETIME(), '9999-12-31', 1, @SourceKey)
@@ -88,12 +119,14 @@ namespace VentasETL.Infrastructure.DataWarehouse.Loaders
         private async Task<int> GetSourceKeyAsync(SqlConnection connection, string systemName)
         {
             var sql = @"SELECT SourceKey FROM Dimension.DimSource WHERE SystemName = @Name";
+
             using var cmd = new SqlCommand(sql, connection);
             cmd.Parameters.AddWithValue("@Name", systemName);
 
             var result = await cmd.ExecuteScalarAsync();
+
             if (result == null)
-                throw new Exception("No se encontró SourceKey para CSV.");
+                throw new Exception($"No se encontró SourceKey para {systemName}.");
 
             return Convert.ToInt32(result);
         }

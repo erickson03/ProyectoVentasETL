@@ -1,7 +1,6 @@
 ﻿using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
-using System.Data;
 using VentasETL.Domain.DataWarehouse.Contracts;
 
 namespace VentasETL.Infrastructure.DataWarehouse.Loaders
@@ -28,17 +27,42 @@ namespace VentasETL.Infrastructure.DataWarehouse.Loaders
                 using var connection = new SqlConnection(_connectionString);
                 await connection.OpenAsync(cancellationToken);
 
-                // Inserts principales de origen de datos
-                var commands = new List<string>
+                // Lista de orígenes oficiales
+                var sources = new List<(string SystemName, string Detail)>
                 {
-                    "INSERT INTO Dimension.DimSource (SystemName, Detail) VALUES ('CSV', 'Archivos CSV cargados desde /data')",
-                    "INSERT INTO Dimension.DimSource (SystemName, Detail) VALUES ('API', 'Servicio externo de ventas, clientes o productos')",
-                    "INSERT INTO Dimension.DimSource (SystemName, Detail) VALUES ('OperationalDB', 'Base de datos relacional externa')"
+                    ("CSV", "Archivos CSV cargados desde /data"),
+                    ("API", "Servicio externo de ventas/ordenes/productos"),
+                    ("OperationalDB", "Base de datos operacional externa")
                 };
 
-                foreach (var sql in commands)
+                foreach (var src in sources)
                 {
-                    using var cmd = new SqlCommand(sql, connection);
+                    // Verificar si ya existe (evitar duplicados)
+                    var existsSql = @"
+                        SELECT COUNT(*) 
+                        FROM Dimension.DimSource 
+                        WHERE SystemName = @Name
+                    ";
+
+                    using (var existsCmd = new SqlCommand(existsSql, connection))
+                    {
+                        existsCmd.Parameters.AddWithValue("@Name", src.SystemName);
+                        int count = Convert.ToInt32(await existsCmd.ExecuteScalarAsync(cancellationToken));
+
+                        if (count > 0)
+                            continue; // Ya existe → no volver a insertar
+                    }
+
+                    // Insert seguro
+                    var insertSql = @"
+                        INSERT INTO Dimension.DimSource (SystemName, Detail)
+                        VALUES (@Name, @Detail)
+                    ";
+
+                    using var cmd = new SqlCommand(insertSql, connection);
+                    cmd.Parameters.AddWithValue("@Name", src.SystemName);
+                    cmd.Parameters.AddWithValue("@Detail", (object?)src.Detail ?? DBNull.Value);
+
                     await cmd.ExecuteNonQueryAsync(cancellationToken);
                 }
 

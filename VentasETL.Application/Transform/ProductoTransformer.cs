@@ -22,7 +22,6 @@ namespace VentasETL.Application.Transform
 
             _logger.LogInformation("Iniciando transformación de {Count} productos", input.Count);
 
-            // Validación correcta para tu CSV: ProductID y ProductName
             var validInput = input
                 .Where(p =>
                     p is not null &&
@@ -39,7 +38,10 @@ namespace VentasETL.Application.Transform
                     Category = Capitalize(p.Category),
                     Price = Math.Round(p.Price, 2),
                     Stock = p.Stock,
-                    Source = p.Source
+                    Source = p.Source,
+
+                   
+                    ProductCode = $"P{p.ProductID:D5}"
                 })
                 .ToList();
 

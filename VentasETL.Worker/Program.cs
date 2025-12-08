@@ -2,20 +2,25 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Serilog;
+using VentasETL.Application.DataWarehouse.Orchestrators;
+// Application
 using VentasETL.Application.Extract;
 using VentasETL.Application.Load;
-using VentasETL.Application.Staging;
 using VentasETL.Application.Transform;
-using VentasETL.Application.DataWarehouse.Orchestrators;
+using VentasETL.Domain.DataWarehouse.Contracts;
+// Domain
+using VentasETL.Domain.Extract;
 using VentasETL.Domain.Extract.Contracts;
 using VentasETL.Domain.Models;
-using VentasETL.Domain.DataWarehouse.Contracts;
+using VentasETL.Domain.Staging;
+using VentasETL.Domain.Staging.Contracts;
+using VentasETL.Infrastructure.DataWarehouse.Cleaners;
+using VentasETL.Infrastructure.DataWarehouse.Loaders;
+// Infrastructure
 using VentasETL.Infrastructure.Extract.Api;
 using VentasETL.Infrastructure.Extract.Csv;
 using VentasETL.Infrastructure.Load;
 using VentasETL.Infrastructure.Staging;
-using VentasETL.Infrastructure.DataWarehouse.Cleaners;
-using VentasETL.Infrastructure.DataWarehouse.Loaders;
 
 var builder = Host.CreateDefaultBuilder(args)
     .UseSerilog((ctx, lc) =>
@@ -23,54 +28,33 @@ var builder = Host.CreateDefaultBuilder(args)
           .WriteTo.Console())
     .ConfigureServices((context, services) =>
     {
-        // ---------------------
-        // CONFIGURACIÓN GENERAL
-        // ---------------------
+        // Settings
         services.Configure<CsvSettings>(context.Configuration.GetSection("CsvSettings"));
         services.Configure<StagingSettings>(context.Configuration.GetSection("StagingSettings"));
         services.Configure<ApiVentaSettings>(context.Configuration.GetSection("ApiVentaSettings"));
 
-
-        // ---------------------
-        //       EXTRACT
-        // ---------------------
+        // Extract
         services.AddScoped<IExtractor<Producto>, CsvProductoExtractor>();
-        services.AddHttpClient<IExtractor<Venta>, ApiVentaExtractor>();
+        services.AddHttpClient<IExtractor<VentaRaw>, ApiVentaExtractor>();
 
-
-        // ---------------------
-        //     TRANSFORM
-        // ---------------------
+        // Transform
         services.AddSingleton<ITransformer<Producto, Producto>, ProductoTransformer>();
 
-
-        // ---------------------
-        //      STAGING
-        // ---------------------
+        // Staging
         services.AddSingleton<IStagingWriter, FileStagingWriter>();
 
-
-        // ---------------------
-        //       LOAD
-        // ---------------------
+        // Load (Producto)
         services.AddSingleton<ILoader<Producto>, FileLoader>();
 
-
-        // ---------------------
-        //   ORQUESTADOR EXTRACT
-        // ---------------------
+        // Orchestrators
         services.AddScoped<IExtractionOrchestrator, ExtractionOrchestrator>();
+        services.AddScoped<IDimensionLoaderOrchestrator, DimensionLoaderOrchestrator>();
+        services.AddScoped<FactSalesOrchestrator>();
 
-
-        // ---------------------
-        //      DATA WAREHOUSE
-        // ---------------------
-
-        // CLEANER (singleton)
-        services.AddSingleton<IDimensionCleaner, DimensionCleaner>();
-
-        // LOADERS DE DIMENSIONES 
-        services.AddScoped<IDimensionLoader, DimSourceLoader>();
+        // ================================
+        // DIMENSION LOADERS (OBLIGATORIOS)
+        // ================================
+        services.AddScoped<IDimensionLoader, DimSourceLoader>();    
         services.AddScoped<IDimensionLoader, DimGeographyLoader>();
         services.AddScoped<IDimensionLoader, DimCustomerLoader>();
         services.AddScoped<IDimensionLoader, DimProductLoader>();
@@ -80,13 +64,12 @@ var builder = Host.CreateDefaultBuilder(args)
         services.AddScoped<IDimensionLoader, DimStoreLoader>();
         services.AddScoped<IDimensionLoader, DimDateLoader>();
 
-        // ORQUESTADOR DE DIMENSIONES
-        services.AddScoped<IDimensionLoaderOrchestrator, DimensionLoaderOrchestrator>();
+        // DW Clean + Load
+        services.AddSingleton<IDimensionCleaner, DimensionCleaner>();
+        services.AddSingleton<IFactSalesCleaner, FactSalesCleaner>();
+        services.AddScoped<IFactSalesLoader, FactSalesLoader>();
 
-
-        // ---------------------
-        //       WORKER
-        // ---------------------
+        // Worker
         services.AddHostedService<Worker>();
     });
 

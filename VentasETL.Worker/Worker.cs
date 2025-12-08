@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using VentasETL.Application.DataWarehouse.Orchestrators;
 using VentasETL.Application.Extract;
 using VentasETL.Domain.DataWarehouse.Contracts;
 
@@ -21,27 +22,41 @@ public sealed class Worker : BackgroundService
 
         var inicio = DateTime.UtcNow;
 
-        using (var scope = _serviceProvider.CreateScope())
-        {
-            // -----------------------------------------
-            //  EXTRACCIÓN
-            // -----------------------------------------
-            var extraction = scope.ServiceProvider.GetRequiredService<IExtractionOrchestrator>();
-            await extraction.RunAsync(stoppingToken);
+        using var scope = _serviceProvider.CreateScope();
 
-            // -----------------------------------------
-            //  CARGA DE DIMENSIONES 
-            // -----------------------------------------
-            _logger.LogInformation("Iniciando carga de dimensiones...");
+        // -----------------------------------------
+        //  1. EXTRACCIÓN BASE (productos)
+        // -----------------------------------------
+        var extraction = scope.ServiceProvider.GetRequiredService<IExtractionOrchestrator>();
+        await extraction.RunAsync(stoppingToken);
 
-            var dimOrchestrator =
+        // -----------------------------------------
+        //  2. DIMENSIONES
+        // -----------------------------------------
+        _logger.LogInformation("Iniciando carga de dimensiones...");
+
+        var dimOrchestrator =
             scope.ServiceProvider.GetRequiredService<IDimensionLoaderOrchestrator>();
 
-            await dimOrchestrator.RunAsync(stoppingToken);
+        await dimOrchestrator.RunAsync(stoppingToken);
 
-            _logger.LogInformation("Carga de dimensiones finalizada.");
-        }
+        _logger.LogInformation("Carga de dimensiones finalizada.");
 
+        // -----------------------------------------
+        //  3. FACT SALES (NUEVO)
+        // -----------------------------------------
+        _logger.LogInformation("Iniciando carga de FACT VENTAS...");
+
+        var factOrchestrator =
+            scope.ServiceProvider.GetRequiredService<FactSalesOrchestrator>();
+
+        await factOrchestrator.RunAsync(stoppingToken);
+
+        _logger.LogInformation("Carga de FACT VENTAS finalizada.");
+
+        // -----------------------------------------
+        //  FINAL
+        // -----------------------------------------
         var fin = DateTime.UtcNow;
         var duracion = fin - inicio;
 

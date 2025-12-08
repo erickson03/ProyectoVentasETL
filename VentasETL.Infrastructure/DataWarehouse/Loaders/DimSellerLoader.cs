@@ -29,6 +29,7 @@ namespace VentasETL.Infrastructure.DataWarehouse.Loaders
                 using var connection = new SqlConnection(_dwConnectionString);
                 await connection.OpenAsync(cancellationToken);
 
+                // Vendedores preconfigurados
                 var sellers = new List<(string Code, string Name, string Region)>
                 {
                     ("SL001", "Juan Pérez", "Norte"),
@@ -37,19 +38,38 @@ namespace VentasETL.Infrastructure.DataWarehouse.Loaders
                     ("SL004", "Ana Rodríguez", "Oeste")
                 };
 
-                foreach (var sel in sellers)
+                foreach (var s in sellers)
                 {
-                    var sql = @"
-                        INSERT INTO Dimension.DimSeller (SellerCode, SellerName, Region)
-                        VALUES (@Code, @Name, @Region)
+                    // Evitar duplicados por SellerCode
+                    var existsSql = @"
+                        SELECT COUNT(*)
+                        FROM Dimension.DimSeller
+                        WHERE SellerCode = @Code;
                     ";
 
-                    using var cmd = new SqlCommand(sql, connection);
-                    cmd.Parameters.AddWithValue("@Code", sel.Code);
-                    cmd.Parameters.AddWithValue("@Name", sel.Name);
-                    cmd.Parameters.AddWithValue("@Region", (object?)sel.Region ?? DBNull.Value);
+                    using var existsCmd = new SqlCommand(existsSql, connection);
+                    existsCmd.Parameters.AddWithValue("@Code", s.Code);
 
-                    await cmd.ExecuteNonQueryAsync(cancellationToken);
+                    int exists = Convert.ToInt32(await existsCmd.ExecuteScalarAsync(cancellationToken));
+                    if (exists > 0)
+                    {
+                        _logger.LogInformation("Seller {Code} ya existe, se omite.", s.Code);
+                        continue;
+                    }
+
+                    // Insert simple (sin SCD2)
+                    var insertSql = @"
+                        INSERT INTO Dimension.DimSeller
+                        (SellerCode, SellerName, Region)
+                        VALUES (@Code, @Name, @Region);
+                    ";
+
+                    using var insertCmd = new SqlCommand(insertSql, connection);
+                    insertCmd.Parameters.AddWithValue("@Code", s.Code);
+                    insertCmd.Parameters.AddWithValue("@Name", s.Name);
+                    insertCmd.Parameters.AddWithValue("@Region", (object?)s.Region ?? DBNull.Value);
+
+                    await insertCmd.ExecuteNonQueryAsync(cancellationToken);
                 }
 
                 _logger.LogInformation("DimSeller cargado exitosamente.");

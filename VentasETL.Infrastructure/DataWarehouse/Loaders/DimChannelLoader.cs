@@ -16,6 +16,7 @@ namespace VentasETL.Infrastructure.DataWarehouse.Loaders
         {
             _dwConnectionString = config.GetConnectionString("DataWarehouseConnection")
                 ?? throw new Exception("No se encontró DataWarehouseConnection.");
+
             _logger = logger;
         }
 
@@ -30,11 +31,13 @@ namespace VentasETL.Infrastructure.DataWarehouse.Loaders
 
                 var channels = new List<(string Code, string Name)>
                 {
+                    ("CSV", "CSV Import"),
+                    ("API", "API Import"),
                     ("ONLINE", "Online Store"),
                     ("STORE", "Physical Store"),
-                    ("PHONE", "Phone Order"),
-                    ("MARKET", "Marketplace"),
-                    ("APP", "Mobile App")
+                    ("PHONE", "Phone Orders"),
+                    ("APP", "Mobile App"),
+                    ("MARKET", "Marketplace")
                 };
 
                 foreach (var ch in channels)
